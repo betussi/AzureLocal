@@ -33,3 +33,6 @@ Rename-NetAdapter -Name 'SLOT 2 Port 1' -NewName 'TMP'
 Rename-NetAdapter -Name 'SLOT 2 Port 2' -NewName 'SLOT 2 Port 1'
 Rename-NetAdapter -Name 'TMP' -NewName 'SLOT 2 Port 2'
 Get-NetAdapter -Name 'SLOT 2*' | Sort Name | Select Name, MacAddress, Status
+
+Get-NetIPAddress -IPAddress 10.99.* -ErrorAction SilentlyContinue | Remove-NetIPAddress -Confirm:$false
+Get-NetAdapterAdvancedProperty -Name 'SLOT 2*' -RegistryKeyword VlanID | Select Name, DisplayValue
