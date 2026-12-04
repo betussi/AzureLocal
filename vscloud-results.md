@@ -32,5 +32,4 @@ Get-NetAdapter -Name 'SLOT 2*' | Select Name, Status
 Rename-NetAdapter -Name 'SLOT 2 Port 1' -NewName 'TMP'
 Rename-NetAdapter -Name 'SLOT 2 Port 2' -NewName 'SLOT 2 Port 1'
 Rename-NetAdapter -Name 'TMP' -NewName 'SLOT 2 Port 2'
-
-Get-NetIPAddress -IPAddress 10.99.* -ErrorAction SilentlyContinue | Remove-NetIPAddress -Confirm:$false
+Get-NetAdapter -Name 'SLOT 2*' | Sort Name | Select Name, MacAddress, Status
