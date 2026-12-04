@@ -3,3 +3,17 @@ Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion' | Select C
 
 # 2. O nó já está registrado no Arc?
 & "C:\Program Files\AzureConnectedMachineAgent\azcmagent.exe" show | Select-String 'Agent Status|Agent Version|Resource Name'
+
+New-NetIPAddress -InterfaceAlias 'SLOT 2 Port 1' -IPAddress 10.99.0.11 -PrefixLength 24
+New-NetIPAddress -InterfaceAlias 'SLOT 2 Port 2' -IPAddress 10.99.0.12 -PrefixLength 24
+
+New-NetIPAddress -InterfaceAlias 'SLOT 2 Port 1' -IPAddress 10.99.0.21 -PrefixLength 24
+New-NetIPAddress -InterfaceAlias 'SLOT 2 Port 2' -IPAddress 10.99.0.22 -PrefixLength 24
+
+foreach ($src in '10.99.0.11','10.99.0.12') {
+  foreach ($dst in '10.99.0.21','10.99.0.22') {
+    $ok = (ping -n 2 -w 1000 -S $src $dst | Select-String 'TTL=') -ne $null
+    "{0} -> {1} : {2}" -f $src, $dst, $(if ($ok) {'OK'} else {'FALHA'})
+  }
+}
+Get-NetNeighbor -IPAddress 10.99.0.21, 10.99.0.22 -ErrorAction SilentlyContinue | Select IPAddress, LinkLayerAddress, State, InterfaceAlias
