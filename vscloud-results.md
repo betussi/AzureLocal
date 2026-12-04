@@ -23,3 +23,14 @@ Get-NetAdapterAdvancedProperty -Name 'SLOT 2*' -RegistryKeyword VlanID -ErrorAct
 Get-NetIPAddress -InterfaceAlias 'SLOT 2*' -AddressFamily IPv4 | Select InterfaceAlias, IPAddress, PrefixLength
 Get-NetAdapter -Name 'SLOT 2*' | Select Name, Status, LinkSpeed, MacAddress, MediaType
 Get-VMSwitch -ErrorAction SilentlyContinue | Select Name, SwitchType
+
+
+Set-NetAdapterAdvancedProperty -Name 'SLOT 2 Port 1','SLOT 2 Port 2' -RegistryKeyword VlanID -RegistryValue 0
+Start-Sleep -Seconds 10
+Get-NetAdapter -Name 'SLOT 2*' | Select Name, Status
+
+Rename-NetAdapter -Name 'SLOT 2 Port 1' -NewName 'TMP'
+Rename-NetAdapter -Name 'SLOT 2 Port 2' -NewName 'SLOT 2 Port 1'
+Rename-NetAdapter -Name 'TMP' -NewName 'SLOT 2 Port 2'
+
+Get-NetIPAddress -IPAddress 10.99.* -ErrorAction SilentlyContinue | Remove-NetIPAddress -Confirm:$false
