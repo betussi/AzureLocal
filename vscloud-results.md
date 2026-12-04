@@ -17,3 +17,9 @@ foreach ($src in '10.99.0.11','10.99.0.12') {
   }
 }
 Get-NetNeighbor -IPAddress 10.99.0.21, 10.99.0.22 -ErrorAction SilentlyContinue | Select IPAddress, LinkLayerAddress, State, InterfaceAlias
+
+
+Get-NetAdapterAdvancedProperty -Name 'SLOT 2*' -RegistryKeyword VlanID -ErrorAction SilentlyContinue | Select Name, DisplayValue
+Get-NetIPAddress -InterfaceAlias 'SLOT 2*' -AddressFamily IPv4 | Select InterfaceAlias, IPAddress, PrefixLength
+Get-NetAdapter -Name 'SLOT 2*' | Select Name, Status, LinkSpeed, MacAddress, MediaType
+Get-VMSwitch -ErrorAction SilentlyContinue | Select Name, SwitchType
