@@ -51,3 +51,7 @@ Start-Sleep -Seconds 10
 Get-NetAdapterAdvancedProperty -Name 'SLOT 2*' -RegistryKeyword VlanID | Select Name, DisplayValue
 Get-NetIPAddress -InterfaceAlias 'SLOT 2*' -AddressFamily IPv4 | Select InterfaceAlias, IPAddress
 Get-NetAdapter -Name 'SLOT 2*' | Sort Name | Select Name, MacAddress, Status
+
+Get-NetAdapter | Where-Object InterfaceDescription -like '*Remote NDIS*' | ForEach-Object {
+  Get-NetIPAddress -InterfaceIndex $_.ifIndex -AddressFamily IPv4 | Select InterfaceAlias, IPAddress }
+  
