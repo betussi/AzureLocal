@@ -36,3 +36,18 @@ Get-NetAdapter -Name 'SLOT 2*' | Sort Name | Select Name, MacAddress, Status
 
 Get-NetIPAddress -IPAddress 10.99.* -ErrorAction SilentlyContinue | Remove-NetIPAddress -Confirm:$false
 Get-NetAdapterAdvancedProperty -Name 'SLOT 2*' -RegistryKeyword VlanID | Select Name, DisplayValue
+
+
+# Zera a VLAN nas portas de storage
+Set-NetAdapterAdvancedProperty -Name 'SLOT 2 Port 1','SLOT 2 Port 2' -RegistryKeyword VlanID -RegistryValue 0
+
+# Remove qualquer IP que não seja o automático (169.254.x.x)
+Get-NetIPAddress -InterfaceAlias 'SLOT 2*' -AddressFamily IPv4 -ErrorAction SilentlyContinue |
+  Where-Object IPAddress -notlike '169.254.*' | Remove-NetIPAddress -Confirm:$false
+
+Start-Sleep -Seconds 10
+
+# Conferência
+Get-NetAdapterAdvancedProperty -Name 'SLOT 2*' -RegistryKeyword VlanID | Select Name, DisplayValue
+Get-NetIPAddress -InterfaceAlias 'SLOT 2*' -AddressFamily IPv4 | Select InterfaceAlias, IPAddress
+Get-NetAdapter -Name 'SLOT 2*' | Sort Name | Select Name, MacAddress, Status
