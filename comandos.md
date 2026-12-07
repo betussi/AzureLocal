@@ -17,3 +17,12 @@ Get-ClusterSharedVolume | Select Name, OwnerNode, State, @{n='Path';e={$_.Shared
 
 
 
+
+
+$rg = "RG-ASCENTY-AZ"
+$customLoc = az customlocation list -g $rg --query "[0].id" -o tsv
+
+az stack-hci-vm storagepath create --resource-group $rg --custom-location $customLoc --name "sp-vms01" --path "C:\ClusterStorage\CSV01"
+az stack-hci-vm storagepath create --resource-group $rg --custom-location $customLoc --name "sp-vms02" --path "C:\ClusterStorage\CSV02"
+
+
