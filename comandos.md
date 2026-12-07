@@ -8,4 +8,12 @@ $util    = $livre / 2                          # two-way mirror = 2 cópias
 "Capacidade útil em mirror (após reserva): {0:N2} TB" -f ($util/1TB)
 "Sugestão por volume (2 volumes): {0:N0} GB" -f [math]::Floor(($util/2)/1GB)
 
+$tam = [math]::Floor(($util/2)/1GB) * 1GB
+
+New-Volume -FriendlyName "CSV01" -StoragePoolFriendlyName $pool.FriendlyName -FileSystem CSVFS_ReFS -Size $tam -ProvisioningType Thin
+New-Volume -FriendlyName "CSV02" -StoragePoolFriendlyName $pool.FriendlyName -FileSystem CSVFS_ReFS -Size $tam -ProvisioningType Thin
+
+Get-ClusterSharedVolume | Select Name, OwnerNode, State, @{n='Path';e={$_.SharedVolumeInfo.FriendlyVolumeName}}
+
+
 
