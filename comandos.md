@@ -66,3 +66,12 @@ Get-VM -ComputerName ASCENTY-AZ-01, ASCENTY-AZ-02 | Where-Object Path -like 'C:\
 Get-ASLocalAppControlPolicyInfo
 
 Enable-AzsSecurity -FeatureName SMBClusterEncryption -Cluster
+
+# Estado do volume
+Get-ClusterSharedVolume -Name "Cluster Virtual Disk (CSV01)" | Select Name, State, OwnerNode
+
+# Andamento da criptografia
+Get-BitLockerVolume -MountPoint "C:\ClusterStorage\CSV01" | Select VolumeStatus, EncryptionPercentage, ProtectionStatus
+
+# Estado das VMs
+Get-VM -ComputerName ASCENTY-AZ-01, ASCENTY-AZ-02 | Select Name, ComputerName, State, Status
