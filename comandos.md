@@ -42,10 +42,16 @@ Get-BitLockerVolume | Select MountPoint, VolumeStatus, ProtectionStatus, Encrypt
 Get-AsWdacPolicyMode
 
 Get-AzsSecurity -FeatureName VBS
+
 Get-AzsSecurity -FeatureName HVCI
+
 Get-AzsSecurity -FeatureName DRTM
+
 Confirm-SecureBootUEFI
+
 Get-Tpm | Select TpmPresent, TpmReady
+
+(Get-CimInstance -Namespace root\Microsoft\Windows\DeviceGuard -ClassName Win32_DeviceGuard).AvailableSecurityProperties
 
 Get-ASAppControlPolicyMode
 
