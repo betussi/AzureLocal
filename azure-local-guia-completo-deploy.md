@@ -604,11 +604,122 @@ No resource group:
 - **Atualizações** passam a ser feitas pela página **Updates** do Azure Local / Azure Update Manager (atualiza SO, agentes, extensões e SBE juntos). 📘 A Microsoft não suporta atualizações fora de banda de componentes individuais.
 - Se o bloqueio de Windows Update (`NoAutoUpdate`) foi aplicado manualmente, avalie com sua política se ele deve permanecer – o ciclo de atualização oficial é o da solução.
 
-### 10.3 Documentação interna
+### 10.3 Volumes de workload (se o deploy criou só a infraestrutura)
+
+📘 Use `New-Volume`; com 2 nós o S2D aplica espelhamento duplo automaticamente e o sistema de arquivos recomendado é `CSVFS_ReFS`. Não use nomes no padrão `UserStorage_<#>` (reservado ao deploy).
+
+```powershell
+$pool = (Get-StoragePool -IsPrimordial $false).FriendlyName   # no Azure Local costuma ser SU1_Pool
+New-Volume -FriendlyName "CSV01" -StoragePoolFriendlyName $pool -FileSystem CSVFS_ReFS -Size <tamanho> -ProvisioningType Thin
+```
+
+- 💡 Deixe livre o equivalente a **1 disco de capacidade por nó** (reserva para reparo).
+- Registre o volume como **storage path** para criar VMs pelo portal:
+
+  ```powershell
+  az stack-hci-vm storagepath create --resource-group <rg> --custom-location <id-da-custom-location> `
+    --name <nome> --path "C:\ClusterStorage\CSV01"
+  ```
+
+  📘 O nome do storage path **não pode ser alterado** depois de criado; não crie storage path no `Infrastructure_1`.
+
+> ⚠️ **Lição aprendida:** volumes criados **depois** do deploy **não recebem BitLocker** automaticamente – isso reprova a política de dados em repouso (ver [10.4](#104-segurança-pós-deploy-e-relatório-de-conformidade)).
+
+### 10.4 Segurança pós-deploy e relatório de conformidade
+
+#### Por que a página *Security defaults* mostra "Unknown"
+
+📘 A página **Azure Local → Security defaults** só exibe dados depois que:
+
+1. O plano **Foundational CSPM** (gratuito) do Defender for Cloud está ativo na assinatura do cluster;
+2. A iniciativa **Microsoft Cloud Security Benchmark (MCSB)** está **On** (Defender for Cloud → Environment settings → assinatura → Security policies);
+3. O Azure Policy avaliou o recurso do cluster (mínimo de 1 hora; na prática pode levar bem mais).
+
+> ⚠️ **Lição aprendida:** confirme que o MCSB está ligado na **mesma assinatura do cluster** – no nosso caso ele estava em outra.
+
+```powershell
+# Atribuição do MCSB ("ASC Default") na assinatura do cluster
+az policy assignment list --scope /subscriptions/<subscription-id> --query "[].{nome:displayName, enforcement:enforcementMode}" -o table
+
+# Forçar a avaliação
+az policy state trigger-scan --resource-group <rg>
+
+# Estado das 4 políticas do Azure Local no recurso do cluster
+$cls = az resource list -g <rg> --resource-type "Microsoft.AzureStackHCI/clusters" --query "[0].id" -o tsv
+az policy state list --resource $cls --query "[].{ref:policyDefinitionReferenceId, estado:complianceState, avaliado:timestamp}" -o table
+```
+
+| Política (referência) | O que verifica |
+|---|---|
+| `hcisecuredcorecompliancemonitoringatcluster` | Secured-core: VBS, HVCI, System Guard, Secure Boot, TPM 2.0, Boot DMA |
+| `hciwdaccompliancemonitoringatcluster` | Application Control (WDAC) aplicado |
+| `hcidataatrestencryptedcompliancemonitoringatcluster` | BitLocker em todos os volumes |
+| `hcidataintransitcompliancemonitoringatcluster` | SMB signing + criptografia SMB entre nós |
+
+#### Correções que podem ser necessárias
+
+| Item | Verificar | Corrigir | Impacto |
+|---|---|---|---|
+| Criptografia SMB entre nós | `Get-AzsSecurity -FeatureName SMBClusterEncryption` | `Enable-AzsSecurity -FeatureName SMBClusterEncryption -Cluster` | Sem janela; vale para conexões novas |
+| BitLocker em CSV novo | `Get-ASBitLocker -VolumeType ClusterSharedVolume -Local` (no nó dono) | `Enable-ASBitLocker -VolumeType ClusterSharedVolume -Local -MountPoint "C:\ClusterStorage\CSV01"` (no nó dono) | **Com janela** |
+| Application Control | `Get-ASAppControlPolicyMode` (via RDP) ou `Get-ASLocalAppControlPolicyInfo` | `Enable-ASAppControlPolicy -Mode Enforced` | Verificar softwares de terceiros antes |
+
+> ⚠️ **Lição aprendida – BitLocker em CSV:** durante o `Enable-ASBitLocker` o CSV é suspenso e as VMs nele foram **desligadas (Offline)** – e **não voltaram sozinhas**. Inclua no roteiro da janela:
+>
+> ```powershell
+> Get-ClusterGroup | Where-Object GroupType -eq VirtualMachine | Select Name, State, OwnerNode
+> Start-ClusterGroup -Name "<VM-DC>"      # DC primeiro
+> Start-ClusterGroup -Name "<demais VMs>"
+> ```
+>
+> Depois, exporte as chaves de recuperação para um local seguro fora do cluster:
+>
+> ```powershell
+> Get-AsRecoveryKeyInfo | ft ComputerName, PasswordID, RecoveryKey
+> ```
+
+> ⚠️ **Lição aprendida – scripts nos nós:** os nós só executam scripts `.ps1` **assinados**. Não altere a execution policy (faz parte do baseline). Cole os comandos na sessão ou rode os scripts a partir de uma máquina de gerenciamento via `Invoke-Command`.
+
+#### Relatório de conformidade (`Gerar-RelatorioSegurancaAzureLocal.ps1`)
+
+Script que valida os nós e gera um relatório **HTML + CSV**. Roda numa **máquina de gerenciamento** (ex.: VM do Windows Admin Center), conecta nos nós por PowerShell Remoting e monta o relatório localmente – por isso não esbarra na restrição de scripts assinados dos nós.
+
+```powershell
+Unblock-File .\Gerar-RelatorioSegurancaAzureLocal.ps1
+.\Gerar-RelatorioSegurancaAzureLocal.ps1 -Nodes '<NO-01>','<NO-02>' -ClusterName '<cluster>' `
+  -ResourceGroup '<rg>' -SubscriptionId '<subscription-id>' -OutputFolder 'C:\Relatorios'
+```
+
+**O que verifica em cada nó:**
+
+| Área | Itens |
+|---|---|
+| Secured-core | `Get-AzsSecurity` VBS/HVCI/DRTM, Secure Boot, TPM 2.0, VBS/HVCI/System Guard em execução, Boot DMA |
+| Dados em trânsito | SMB signing, SMB cluster encryption |
+| Dados em repouso | BitLocker no boot e nos CSVs que o nó controla |
+| Application Control | Modo de linguagem do PowerShell e políticas aplicadas (base + suplementares) |
+| Baseline | Credential Guard, Side channel mitigation, Drift control |
+| Azure (opcional) | Estado das 4 políticas no recurso do cluster – requer Azure CLI logado na máquina |
+
+**Resultado esperado** (cluster em conformidade): todos os itens **OK**, 0 **FALHA**; Application Control em **Enforced** com `AS_Base_Policy` e as suplementares (`AzCli_Supplemental_Policy`, `Azure_MSPKI_Supplemental_Policy`, SBE do fabricante).
+
+**Como interpretar:**
+
+| Relatório dos nós | Políticas no Azure | Conclusão |
+|---|---|---|
+| Algum item FALHA | NonCompliant | Problema real no nó – corrigir o item |
+| Tudo OK | Compliant | Portal deve atualizar em algumas horas |
+| Tudo OK | NonCompliant com avaliação **posterior** às correções | Problema de reporte/avaliação no Azure – abrir chamado (Azure Local → Security) anexando o relatório HTML/CSV, a saída do `az policy state list` e o print da página |
+
+> 💡 Gere o relatório após o deploy, após cada atualização da solução e após mudanças de segurança, e guarde-o junto da documentação do ambiente.
+
+### 10.5 Documentação interna
 
 - [ ] Registrar versão da solução, SBE e build do SO implantados
 - [ ] Registrar mapeamento de portas/cabos (e trocas de nome feitas)
 - [ ] Registrar IPs do USB NIC do iDRAC por nó
+- [ ] Guardar as chaves de recuperação do BitLocker fora do cluster
+- [ ] Guardar o relatório de conformidade de segurança (HTML/CSV)
 
 ---
 
@@ -625,6 +736,11 @@ No resource group:
 | 7 | `Storage Adapters are ready for deployment` (`VLANID configured`) | VLAN residual da validação anterior | Zerar `VlanID` e IPs antes de cada validação |
 | 8 | Test-Cluster: `Found duplicate IP address 169.254.1.2` | USB NIC do iDRAC com o mesmo IP em todos os nós | Alterar o USB NIC IP do iDRAC em cada nó |
 | 9 | `azcmagent upgrade`: `This server is running Azure Stack HCI` | Agente do Arc é gerenciado pela plataforma | Não atualizar manualmente |
+| 10 | *Security defaults* com todos os itens em **Unknown** | MCSB ativo em **outra assinatura** / política ainda não avaliada | Ativar Foundational CSPM + MCSB na assinatura do cluster; `trigger-scan`; validar com o relatório ([10.4](#104-segurança-pós-deploy-e-relatório-de-conformidade)) |
+| 11 | Política *data at rest* NonCompliant | CSV criado após o deploy sem BitLocker | `Enable-ASBitLocker` no nó dono (com janela; religar as VMs depois) |
+| 12 | Política *data in transit* NonCompliant | Criptografia SMB entre nós desativada | `Enable-AzsSecurity -FeatureName SMBClusterEncryption -Cluster` |
+| 13 | `.ps1` não executa nos nós (*not digitally signed*) | Execution policy do baseline exige scripts assinados | Colar os comandos na sessão ou rodar via `Invoke-Command` de uma máquina de gerenciamento |
+| 14 | Extensão `joindomain` da VM falha com `HCRP400` | Agente da VM não conectou ao Azure (sem saída para a internet/DNS na rede lógica) | Corrigir gateway/DNS da logical network; instalar o agente; ingressar no domínio manualmente |
 
 ### O que **não** funcionou
 
@@ -684,6 +800,13 @@ Documentação oficial (Microsoft Learn – Azure Local):
 - [Deploy via Azure portal](https://learn.microsoft.com/azure/azure-local/deploy/deploy-via-portal)
 - [Two-node storage switchless, two switches](https://learn.microsoft.com/azure/azure-local/plan/two-node-switchless-two-switches)
 - [Environment Checker](https://learn.microsoft.com/azure/azure-local/manage/use-environment-checker)
+- [Create volumes](https://learn.microsoft.com/azure/azure-local/manage/create-volumes)
+- [Create storage path](https://learn.microsoft.com/azure/azure-local/manage/create-storage-path)
+- [Manage security defaults](https://learn.microsoft.com/azure/azure-local/manage/manage-secure-baseline)
+- [Manage security with Defender for Cloud](https://learn.microsoft.com/azure/azure-local/manage/manage-security-with-defender-for-cloud)
+- [Manage BitLocker encryption](https://learn.microsoft.com/azure/azure-local/manage/manage-bitlocker)
+- [Manage Application Control](https://learn.microsoft.com/azure/azure-local/manage/manage-wdac)
+- [Manage Azure Local VMs (guest management)](https://learn.microsoft.com/azure/azure-local/manage/manage-arc-virtual-machines)
 
 Dell:
 
