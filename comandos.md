@@ -41,4 +41,9 @@ Get-BitLockerVolume | Select MountPoint, VolumeStatus, ProtectionStatus, Encrypt
 # Application Control
 Get-AsWdacPolicyMode
 
+Get-AzsSecurity -FeatureName VBS
+Get-AzsSecurity -FeatureName HVCI
+Get-AzsSecurity -FeatureName DRTM
+Confirm-SecureBootUEFI
+Get-Tpm | Select TpmPresent, TpmReady
 
