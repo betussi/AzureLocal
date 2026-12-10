@@ -7,17 +7,18 @@
   e Application Control. Gera uma tabela com OK / FALHA / INFO.
 #>
 
-$resultado = [System.Collections.Generic.List[object]]::new()
+# Compatível com Constrained Language Mode (sem chamadas .NET)
+$script:resultado = @()
 function Add-Check {
     param($Area, $Item, $Ok, $Valor)
     $status = if ($Ok -eq $null) { 'INFO' } elseif ($Ok) { 'OK' } else { 'FALHA' }
-    $resultado.Add([pscustomobject]@{
+    $script:resultado += [pscustomobject]@{
         No     = $env:COMPUTERNAME
         Area   = $Area
         Item   = $Item
         Status = $status
         Valor  = "$Valor"
-    })
+    }
 }
 
 # ---------- Configurações de segurança do Azure Local (AzureStackOSConfigAgent) ----------
@@ -85,9 +86,10 @@ try {
 }
 
 # ---------- Resultado ----------
-$resultado | Format-Table No, Area, Item, Status, Valor -AutoSize -Wrap
+"Modo de linguagem do PowerShell: $($ExecutionContext.SessionState.LanguageMode)"
+$script:resultado | Format-Table No, Area, Item, Status, Valor -AutoSize -Wrap
 
-$falhas = @($resultado | Where-Object Status -eq 'FALHA')
+$falhas = @($script:resultado | Where-Object Status -eq 'FALHA')
 if ($falhas.Count -eq 0) {
     Write-Host "`nNenhuma FALHA encontrada em $env:COMPUTERNAME." -ForegroundColor Green
 } else {
