@@ -50,5 +50,13 @@ Get-Tpm | Select TpmPresent, TpmReady
 Get-ASAppControlPolicyMode
 
 Get-ClusterSharedVolume | Select Name, OwnerNode, @{n='Path';e={$_.SharedVolumeInfo.FriendlyVolumeName}}
+
 Get-ASBitLocker -VolumeType ClusterSharedVolume -Local
 
+Enable-ASBitLocker -VolumeType ClusterSharedVolume -Local -MountPoint "C:\ClusterStorage\CSV01"
+
+Get-VM -ComputerName ASCENTY-AZ-01, ASCENTY-AZ-02 | Where-Object Path -like 'C:\ClusterStorage\CSV01*' | Select Name, ComputerName, State
+
+Get-ASLocalAppControlPolicyInfo
+
+Enable-AzsSecurity -FeatureName SMBClusterEncryption -Cluster
