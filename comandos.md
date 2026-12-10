@@ -25,4 +25,20 @@ $customLoc = az customlocation list -g $rg --query "[0].id" -o tsv
 az stack-hci-vm storagepath create --resource-group $rg --custom-location $customLoc --name "sp-vms01" --path "C:\ClusterStorage\CSV01"
 az stack-hci-vm storagepath create --resource-group $rg --custom-location $customLoc --name "sp-vms02" --path "C:\ClusterStorage\CSV02"
 
+# Secured-core
+'VBS','HVCI','DRTM','CredentialGuard' | ForEach-Object { "{0}: {1}" -f $_, (Get-AzsSecurity -FeatureName $_) }
+Confirm-SecureBootUEFI
+Get-Tpm | Select TpmPresent, TpmReady
+(Get-CimInstance -Namespace root\Microsoft\Windows\DeviceGuard -ClassName Win32_DeviceGuard).AvailableSecurityProperties   # contém 5 = Boot DMA
+
+# Dados em trânsito
+"SMBSigning: {0}" -f (Get-AzsSecurity -FeatureName SMBSigning)
+"SMBClusterEncryption: {0}" -f (Get-AzsSecurity -FeatureName SMBClusterEncryption)
+
+# Dados em repouso (BitLocker nos volumes)
+Get-BitLockerVolume | Select MountPoint, VolumeStatus, ProtectionStatus, EncryptionPercentage
+
+# Application Control
+Get-AsWdacPolicyMode
+
 
