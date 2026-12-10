@@ -47,3 +47,8 @@ Get-AzsSecurity -FeatureName DRTM
 Confirm-SecureBootUEFI
 Get-Tpm | Select TpmPresent, TpmReady
 
+Get-ASAppControlPolicyMode
+
+Get-ClusterSharedVolume | Select Name, OwnerNode, @{n='Path';e={$_.SharedVolumeInfo.FriendlyVolumeName}}
+Get-ASBitLocker -VolumeType ClusterSharedVolume -Local
+
