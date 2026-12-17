@@ -341,6 +341,67 @@ Write-Host '===== Notes =====' -ForegroundColor Green
 $notes | ForEach-Object { if ($_ -like 'WARNING*') { Write-Host $_ -ForegroundColor Yellow } else { $_ } }
 
 # ---------------------------------------------------------------------------
+# Recommendation
+# ---------------------------------------------------------------------------
+$recommendation = @()
+$selected = $optionDefs | Where-Object { $_.Key -eq $highlight } | Select-Object -First 1
+if (-not $selected.Supported) {
+    $recommendation += "WARNING: '$($selected.Name)' is not supported on this cluster ($nodeCount node(s)). Using the default for this cluster instead."
+    $selected = $optionDefs | Where-Object { $_.Key -eq $autoChoice } | Select-Object -First 1
+}
+$selEff     = [double]$selected.Eff
+$maxNew     = $freeCommit * $selEff
+$workload   = @($volumes | Where-Object { $_.IsWorkload })
+$missingVol = if ($nodeCount -ge 2) { [math]::Max(0, $nodeCount - $workload.Count) } else { 0 }
+
+switch ($selected.Key) {
+    'TwoWayMirror'   { $newVolParams = '-ResiliencySettingName Mirror -NumberOfDataCopies 2' }
+    'ThreeWayMirror' { $newVolParams = '-ResiliencySettingName Mirror -NumberOfDataCopies 3' }
+    'DualParity'     { $newVolParams = '-ResiliencySettingName Parity -PhysicalDiskRedundancy 2' }
+    default          { $newVolParams = $null }   # nested and mirror-accelerated parity use storage tiers
+}
+
+if ("$($d.PoolHealth)" -ne 'Healthy') {
+    $recommendation += "WARNING: the storage pool health is '$($d.PoolHealth)'. Fix the pool before creating or expanding volumes."
+}
+
+if ($overcommit) {
+    $recommendation += "Do NOT create or expand volumes. The existing volumes already commit $(ConvertTo-TB $committed) TB of physical space against $(ConvertTo-TB $capacity) TB available."
+    $recommendation += 'Reduce the size of thin volumes, move data, or add capacity drives/nodes before growing storage.'
+}
+elseif ($maxNew -lt 100GB) {
+    $recommendation += "Practically no capacity left for new volumes ($(ConvertTo-TB $maxNew) TB with $($selected.Name)). Plan a capacity expansion."
+}
+else {
+    if ($missingVol -gt 0) {
+        $perVolumeGB = [math]::Floor(($maxNew / $missingVol) / 1GB)
+        $recommendation += "Create $missingVol new workload volume(s) so that each node owns one (better I/O balance): up to $perVolumeGB GB each, using $($selected.Name)."
+        $nextIndex = $workload.Count + 1
+        $example = "New-Volume -FriendlyName 'CSV{0:D2}' -StoragePoolFriendlyName '$($d.Pool)' -FileSystem CSVFS_ReFS -Size $($perVolumeGB)GB -ProvisioningType Thin" -f $nextIndex
+        if ($newVolParams) { $example += " $newVolParams" }
+        $recommendation += "Example: $example"
+    }
+    else {
+        $recommendation += "There is already one workload volume per node. Options:"
+        $recommendation += "  a) Create one more volume of up to $(ConvertTo-TB $maxNew) TB with $($selected.Name); or"
+        if ($workload.Count -gt 0) {
+            $share = $freeCommit / $workload.Count
+            $growText = ($workload | ForEach-Object { "{0} +{1} TB" -f $_.Name, (ConvertTo-TB ($share * $_.Efficiency)) }) -join ', '
+            $recommendation += "  b) Split the free space evenly and expand the existing volumes: $growText."
+            $recommendation += '     Expand with Resize-VirtualDisk, then Resize-Partition to the maximum supported size.'
+        }
+    }
+    if (-not $newVolParams) {
+        $recommendation += "$($selected.Name) volumes are created with storage tiers; follow the Microsoft documentation for the exact New-Volume syntax."
+    }
+    $recommendation += 'After creating a volume: enable BitLocker (Enable-ASBitLocker -VolumeType ClusterSharedVolume -Local -MountPoint <path> on the owner node, in a maintenance window: VMs on the volume go offline and must be started again), then create the Azure storage path.'
+    $recommendation += 'Keep the repair reserve free: do not allocate it to volumes.'
+}
+
+Write-Host "`n===== Recommendation =====" -ForegroundColor Green
+$recommendation | ForEach-Object { if ($_ -like 'WARNING*' -or $_ -like 'Do NOT*') { Write-Host $_ -ForegroundColor Yellow } else { $_ } }
+
+# ---------------------------------------------------------------------------
 # Optional report
 # ---------------------------------------------------------------------------
 if ($Report) {
@@ -368,6 +429,12 @@ if ($Report) {
     $body += '<h2>Volumes</h2>' + ($volumeTable | ConvertTo-Html -Fragment | Out-String)
     $body += '<h2>New volume options</h2>' + ($options | ConvertTo-Html -Fragment | Out-String)
     $body += '<h2>Notes</h2>' + (($notes | ForEach-Object { if ($_ -like 'WARNING*') { "<p class='warn'>$_</p>" } else { "<p class='note'>$_</p>" } }) -join "`n")
+    $body += '<h2>Recommendation</h2>' + (($recommendation | ForEach-Object {
+        $line = $_ -replace '&', '&amp;' -replace '<', '&lt;' -replace '>', '&gt;'
+        if ($_ -like 'WARNING*' -or $_ -like 'Do NOT*') { "<p class='warn'>$line</p>" }
+        elseif ($_ -like 'Example:*') { "<p><code>$line</code></p>" }
+        else { "<p>$line</p>" }
+    }) -join "`n")
     ConvertTo-Html -Head $css -Title "Storage capacity $($d.Cluster)" -Body $body | Out-File "$base.html" -Encoding UTF8
 
     Write-Host "`nHTML report: $base.html" -ForegroundColor Green
