@@ -614,6 +614,11 @@ New-Volume -FriendlyName "CSV01" -StoragePoolFriendlyName $pool -FileSystem CSVF
 ```
 
 - 💡 Deixe livre o equivalente a **1 disco de capacidade por nó** (reserva para reparo).
+- 💡 Para saber o tamanho máximo disponível, use o script **`Get-AzureLocalStorageCapacity.ps1`** (roda numa máquina de gerenciamento). Ele detecta a resiliência de cada volume (mirror, nested, parity, mirror-accelerated parity), calcula o espaço físico livre, mostra quanto cada volume pode crescer e o tamanho máximo de um volume novo por resiliência, e termina com uma recomendação:
+
+  ```powershell
+  .\Get-AzureLocalStorageCapacity.ps1 -Node '<NO-01>' -Report -OutputFolder 'C:\Reports'
+  ```
 - Registre o volume como **storage path** para criar VMs pelo portal:
 
   ```powershell
@@ -680,13 +685,13 @@ az policy state list --resource $cls --query "[].{ref:policyDefinitionReferenceI
 
 > ⚠️ **Lição aprendida – scripts nos nós:** os nós só executam scripts `.ps1` **assinados**. Não altere a execution policy (faz parte do baseline). Cole os comandos na sessão ou rode os scripts a partir de uma máquina de gerenciamento via `Invoke-Command`.
 
-#### Relatório de conformidade (`Gerar-RelatorioSegurancaAzureLocal.ps1`)
+#### Relatório de conformidade (`Get-AzureLocalSecurityReport.ps1`)
 
 Script que valida os nós e gera um relatório **HTML + CSV**. Roda numa **máquina de gerenciamento** (ex.: VM do Windows Admin Center), conecta nos nós por PowerShell Remoting e monta o relatório localmente – por isso não esbarra na restrição de scripts assinados dos nós.
 
 ```powershell
-Unblock-File .\Gerar-RelatorioSegurancaAzureLocal.ps1
-.\Gerar-RelatorioSegurancaAzureLocal.ps1 -Nodes '<NO-01>','<NO-02>' -ClusterName '<cluster>' `
+Unblock-File .\Get-AzureLocalSecurityReport.ps1
+.\Get-AzureLocalSecurityReport.ps1 -Nodes '<NO-01>','<NO-02>' -ClusterName '<cluster>' `
   -ResourceGroup '<rg>' -SubscriptionId '<subscription-id>' -OutputFolder 'C:\Relatorios'
 ```
 
@@ -701,13 +706,13 @@ Unblock-File .\Gerar-RelatorioSegurancaAzureLocal.ps1
 | Baseline | Credential Guard, Side channel mitigation, Drift control |
 | Azure (opcional) | Estado das 4 políticas no recurso do cluster – requer Azure CLI logado na máquina |
 
-**Resultado esperado** (cluster em conformidade): todos os itens **OK**, 0 **FALHA**; Application Control em **Enforced** com `AS_Base_Policy` e as suplementares (`AzCli_Supplemental_Policy`, `Azure_MSPKI_Supplemental_Policy`, SBE do fabricante).
+**Resultado esperado** (cluster em conformidade): todos os itens **OK**, 0 **FAIL**; Application Control em **Enforced** com `AS_Base_Policy` e as suplementares (`AzCli_Supplemental_Policy`, `Azure_MSPKI_Supplemental_Policy`, SBE do fabricante).
 
 **Como interpretar:**
 
 | Relatório dos nós | Políticas no Azure | Conclusão |
 |---|---|---|
-| Algum item FALHA | NonCompliant | Problema real no nó – corrigir o item |
+| Algum item FAIL | NonCompliant | Problema real no nó – corrigir o item |
 | Tudo OK | Compliant | Portal deve atualizar em algumas horas |
 | Tudo OK | NonCompliant com avaliação **posterior** às correções | Problema de reporte/avaliação no Azure – abrir chamado (Azure Local → Security) anexando o relatório HTML/CSV, a saída do `az policy state list` e o print da página |
 
