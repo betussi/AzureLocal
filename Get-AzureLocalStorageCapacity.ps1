@@ -105,10 +105,10 @@ $poolAllocated   = [double]$d.PoolAllocated
 $reserveDisks    = [math]::Min([int]$d.NodeCount, 4)
 $reserve         = [double]$d.LargestDisk * $reserveDisks
 $usableTotal     = ($poolSize - $reserve) / $DataCopies                     # total usable capacity for the resiliency
-$freePhysical    = [math]::Max(0, $poolSize - $poolAllocated - $reserve)
+$freePhysical    = [math]::Max([double]0, $poolSize - $poolAllocated - $reserve)
 $freeUsable      = $freePhysical / $DataCopies                              # usable space still free on the pool
 $provisioned     = [double](($d.Volumes | Measure-Object -Property SizeBytes -Sum).Sum)
-$freeToProvision = [math]::Max(0, $usableTotal - $provisioned)              # without overcommitting
+$freeToProvision = [math]::Max([double]0, $usableTotal - $provisioned)              # without overcommitting
 
 $volumeTable = $d.Volumes | ForEach-Object {
     [pscustomobject]@{
